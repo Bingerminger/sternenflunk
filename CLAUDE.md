@@ -103,7 +103,7 @@ frotzelnd, leicht frivol, Fake-Präzision als Humor-Werkzeug.
   `id@coupleKey` (Alt-Schlüssel ohne `@` werden noch gelesen), `sflunk_duett`
   ist `{coupleKey: {duett: datum}}`, `sflunk_ton` gilt pro Gerät. Zugriffe auf
   localStorage immer absichern (`merke`/`gemerkt`) — er kann gesperrt sein.
-- **URL-Hash:** `#paar` = heute, `#paar/JJJJ-MM-TT` = Archiv-Tag. Heute steht
+- **URL-Hash:** `#paar` = heute, `#JJJJ-MM-TT/paar` = Archiv-Tag. Heute steht
   bewusst ohne Datum, sonst öffnet ein Lesezeichen für immer den alten Tag.
 - Cache-Busting: Asset-Links in `index.html` tragen `?v=<VERSION>` — bei
   Asset-Änderungen Version in `config.php`, `VERSION` und `index.html` anheben.
