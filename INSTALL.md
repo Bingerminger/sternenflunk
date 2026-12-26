@@ -110,8 +110,9 @@ machen genau das (Re-Deploys sparen `data/` aus, PROD legt vorher ein
 Backup an).
 
 **Von 2.2.1 oder älter auf 2.3:** Der PIN-Hash zieht beim ersten Aufruf von
-`data/couple.json` nach `data/pin.php` um, zu tun ist nichts. War die App
-bisher für andere erreichbar, lohnt sich danach eine neue PIN unter ⚙. Wer
+`data/couple.json` nach `data/pin.php` um, zu tun ist nichts. Setzt danach
+unter ⚙ eine neue PIN, denn der alte Hash war bis dahin abrufbar. Das gilt auch
+für Sicherungskopien älterer Stände im Web-Ordner: verschieben oder löschen. Wer
 zurück auf eine ältere Version will, spielt auch `data/couple.json` aus dem
 Backup zurück, sonst kennt sie keine PIN.
 

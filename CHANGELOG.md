@@ -33,7 +33,9 @@ Dazu eine gründliche Durchsicht von 2.2.1:
   `data/` direkt ausliefern, gaben mit `data/couple.json` auch den Hash der
   Admin-PIN heraus. Er liegt jetzt in `data/pin.php` und wird nie
   ausgeliefert; bestehende Installationen ziehen beim ersten Aufruf von selbst
-  um. Wer mag, setzt danach unter ⚙ eine neue PIN.
+  um. **Empfehlung:** danach unter ⚙ eine neue PIN setzen. Sicherungskopien
+  älterer Stände enthalten den alten Hash weiterhin; sie gehören nicht in den
+  Web-Ordner.
 - **Namen sind nur noch Text:** Spitze Klammern in einem Namen brachten die
   Diagramme durcheinander.
 - **PDF-Bericht:** Namen wie Łukasz oder Ayşe verlieren keine Buchstaben mehr.
