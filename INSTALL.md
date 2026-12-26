@@ -35,6 +35,17 @@ chown -R www-data:www-data sternenflunk/data   # Debian/Ubuntu-Beispiel
 chmod -R u+rwX sternenflunk/data
 ```
 
+Der Ordner `data/` muss von außen nicht erreichbar sein. Der Hash der
+Admin-PIN ist ohnehin geschützt (`data/pin.php` wird ausgeführt, nicht
+ausgeliefert); wer auch Namen und eingefrorene Tage verbergen will, sperrt den
+Ordner. Beispiel für nginx, Pfad anpassen:
+
+```nginx
+location ^~ /sternenflunk/data/ { deny all; }
+```
+
+Apache: eine Datei `data/.htaccess` mit der Zeile `Require all denied`.
+
 ## 4. Synology NAS (Web Station)
 
 1. **Web Station** installieren und ein PHP-Profil ≥ 8.1 anlegen
@@ -68,7 +79,14 @@ chmod -R u+rwX sternenflunk/data
   bleibt entspannt. Ein halbwegs aktueller Browser genügt.
 - **Vorspann:** läuft einmal pro Tag und Gerät beim ersten Öffnen; Antippen
   überspringt, „▶ Vorspann nochmal abspielen“ im Footer startet ihn erneut.
-- **Spielwiese (vierter Tab):** Rubbellose, Fingerzeig-Duell,
+- **Feuerwerk der Gefühle:** Karte in „Gemeinsam“. „Feuerwerk starten“ zeigt
+  die Show des Tages (auch für Archiv-Tage), „Selbst zünden“ und
+  „Gefühls-Duett“ sind zum Mitmachen. Der Lautsprecher oben rechts schaltet
+  den Ton, Esc oder ✕ schließt die Bühne. Gerechnet wird im Browser mit
+  WebGL 2 (jeder Browser ab etwa 2022); ältere zeigen Konfetti. An Silvester
+  öffnet sich die Bühne in der letzten Minute von selbst, wenn die App offen
+  ist.
+- **Spielwiese (vierter Tab):** Rubbellose, Fingerzeig-Duell, Duett-Album,
   Entscheidungsrad, Liebes-Funkspruch und Orakel. Spielstände merkt sich nur
   das jeweilige Gerät.
 - **Sonntagsrätsel:** erscheint jeden Sonntag auf der Spielwiese und bleibt
@@ -77,17 +95,25 @@ chmod -R u+rwX sternenflunk/data
   auf dem Gerät gespeichert — wer am Handy anfängt, macht am Handy weiter.
 - **Sofa-Modus:** Im Tab der angeschlagenen Person auf „Heute angeschlagen?“
   tippen. Gilt für diesen Tag auf diesem Gerät; erneutes Tippen schaltet ab.
-- **PIN vergessen / Werksreset:** `data/couple.json` löschen → beim nächsten
+- **PIN vergessen:** `data/pin.php` löschen → das Zahnrad fragt beim nächsten
+  Speichern nach einer neuen PIN. Namen, Startdatum und Archiv bleiben.
+- **Werksreset:** `data/couple.json` und `data/pin.php` löschen → beim nächsten
   Aufruf kommt wieder das Onboarding (inklusive neuer PIN). Wer auch das
   Archiv leeren will, löscht zusätzlich `data/days/*.json` (passiert bei
   geänderten Stammdaten automatisch).
 
 ## 6. Update / neues Deployment
 
-Alle Dateien **außer `data/`** überschreiben — `data/couple.json` und die
+Alle Dateien **außer `data/`** überschreiben — Stammdaten, PIN und die
 eingefrorenen Tage bleiben so erhalten. Die mitgelieferten Deploy-Skripte
 machen genau das (Re-Deploys sparen `data/` aus, PROD legt vorher ein
 Backup an).
+
+**Von 2.2.1 oder älter auf 2.3:** Der PIN-Hash zieht beim ersten Aufruf von
+`data/couple.json` nach `data/pin.php` um, zu tun ist nichts. War die App
+bisher für andere erreichbar, lohnt sich danach eine neue PIN unter ⚙. Wer
+zurück auf eine ältere Version will, spielt auch `data/couple.json` aus dem
+Backup zurück, sonst kennt sie keine PIN.
 
 ## 7. Troubleshooting
 
@@ -95,7 +121,9 @@ Backup an).
 |---|---|
 | Onboarding meldet „lässt sich nicht schreiben" | `data/` ist für den Webserver-User nicht beschreibbar → Rechte setzen (siehe oben). |
 | Es kommt immer wieder das Onboarding | `data/couple.json` kann nicht gelesen werden oder ist kaputt → Rechte prüfen, Datei ggf. löschen und neu einrichten. |
-| „Falsche PIN" trotz richtiger PIN | Feststelltaste/Autokorrektur prüfen — die PIN besteht nur aus Ziffern. Im Zweifel: Werksreset (siehe oben). |
+| „Falsche PIN" trotz richtiger PIN | Feststelltaste/Autokorrektur prüfen — die PIN besteht nur aus Ziffern. Im Zweifel: `data/pin.php` löschen (siehe oben). |
+| Feuerwerk zeigt nur Konfetti oder Standbilder | Kein WebGL 2 (Browser aktualisieren, Hardwarebeschleunigung einschalten) bzw. „Bewegung reduzieren“ ist im System aktiv. |
+| Feuerwerk bleibt stumm | Lautsprecher-Knopf auf der Bühne antippen; auf dem iPhone zusätzlich den Stummschalter prüfen. |
 | „Die Zukunft bleibt versiegelt" für heute | Server-Zeitzone ≠ eure Zeitzone → `APP_TIMEZONE` in `config.php` prüfen (Standard: Europe/Berlin). |
 | Sonnenzeiten passen nicht | `GEO_LAT`/`GEO_LON`/`GEO_NAME` in `config.php` auf euren Ort stellen (Standard: Leipzig). |
 | Flunkoskope ändern sich nach Code-Update rückwirkend | Passiert nur bei Tagen, die nie ausgeliefert wurden. Ausgelieferte Tage sind in `data/days/` eingefroren und bleiben stabil. |
@@ -103,7 +131,7 @@ Backup an).
 ## 8. Sicherheitsmodell (ehrlich beschriftet)
 
 - **Admin-PIN = Haustür-Niveau, kein Tresor.** Die PIN (gehasht gespeichert,
-  `password_hash`) schützt die Stammdaten vor versehentlichen und
+  `password_hash`, in `data/pin.php`) schützt die Stammdaten vor versehentlichen und
   scherzhaften Änderungen durch Mitbewohner. Es gibt bewusst kein
   Rate-Limiting, keine Sessions, kein HTTPS-Erzwingen — die App ist für den
   Betrieb im Heimnetz oder hinter einem Reverse-Proxy-Schutz gedacht.
@@ -112,6 +140,6 @@ Backup an).
 - Keine Cookies, kein Tracking, keine externen Requests. Der Browser merkt
   sich lediglich lokal die zuletzt gewählte Ansicht, ob der Vorspann heute
   schon lief, den Orakel-Zähler, freigerubbelte Lose, den Stand des
-  Fingerzeig-Duells, den Rätsel-Fortschritt und den Sofa-Modus — alles pro
-  Gerät, nichts davon
+  Fingerzeig-Duells, den Rätsel-Fortschritt, den Sofa-Modus, die gesammelten
+  Gefühls-Duette und ob der Ton an ist — alles pro Gerät, nichts davon
   verlässt den Browser.

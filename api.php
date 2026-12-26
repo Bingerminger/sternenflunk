@@ -125,7 +125,9 @@ if ($couple === null) {
 $date  = $_GET['date'] ?? $today;
 $epoch = $couple['since'];
 
-if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+// is_string: ?date[]=x liefert ein Array. Modifikator D: $ meint das Ende,
+// nicht „vor einem Zeilenumbruch am Ende“ — das Datum wird zum Dateinamen.
+if (!is_string($date) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $date, $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
     fail(422, 'bad_date', 'Das ist kein Datum, das die Sterne kennen (Format: JJJJ-MM-TT).');
 }
 

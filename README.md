@@ -17,8 +17,8 @@ Sternenflunk ist eine selbstgehostete Mini-Web-App für genau ein Paar: Beim
 ersten Start tragt ihr zwei Namen und zwei Sternzeichen ein — ab dann sendet
 der Flunk jeden Tag ein Flunkoskop pro Person plus ein gemeinsames
 Paar-Protokoll. Mit Kino-Vorspann, Orbit-Duett, Sternbild des Tages,
-Energie-Kurven, einer Spielwiese voller Rubbellose und Fingerzeig-Duelle,
-echten Astronomie-Daten und einem Archiv aller vergangenen Tage. Die Zukunft
+Energie-Kurven, einem täglichen Feuerwerk der Gefühle, einer Spielwiese voller
+Rubbellose und Fingerzeig-Duelle, echten Astronomie-Daten und einem Archiv aller vergangenen Tage. Die Zukunft
 bleibt versiegelt. 🔮
 
 > **Flunkoskop, das:** Ein Horoskop, das zugibt, dass es flunkert — und
@@ -56,6 +56,13 @@ wie Schicksal anfühlt.
   umkreisen sich, Sternen-Burst — dann Namen, Datum und die Kompatibilität
   des Tages. Danach schweben die Karten ein, Zahlen zählen hoch, Kurven
   zeichnen sich selbst. Motion Graphics komplett in Canvas, SVG und CSS.
+- **Feuerwerk der Gefühle:** jeden Tag eine eigene Show am See, gezündet aus
+  dem, was die Sterne heute bei euch gemessen haben. Acht Gefühle mit eigenem
+  Effekt, eure Kompatibilität als Himmelsschrift, Spiegelung im Wasser und
+  Klang auf Wunsch.
+- **Selbst zünden & Gefühls-Duett:** in den Himmel tippen, eigene Worte aus
+  Funken schreiben oder heimlich je ein Gefühl wählen und gemeinsam zünden.
+  36 Duette warten im Album. An Silvester zählt der Himmel bis Mitternacht.
 - **Sternbild des Tages:** täglich ein neues Paar-Sternbild — „Die
   Kuschelnde Kaffeetasse“, „Der Verschlafene Papierflieger“ —, das sich Stern
   für Stern zeichnet, inklusive eures Doppelsterns.
@@ -111,6 +118,15 @@ wie Schicksal anfühlt.
 
 ## Screenshots
 
+**Feuerwerk der Gefühle** — Verliebtheit, Geborgenheit und Übermut über dem
+See, live im Browser gerechnet.
+
+![Feuerwerk der Gefühle](docs/screenshots/feuerwerk.png)
+
+| Karte des Tages | Himmelsschrift | Gefühls-Duett |
+|---|---|---|
+| ![Feuerwerk-Karte](docs/screenshots/feuerwerk-karte.png) | ![Himmelsschrift](docs/screenshots/himmelsschrift.png) | ![Gefühls-Duett](docs/screenshots/duett.png) |
+
 **Sendestart** — der tägliche Vorspann: Zeichen fliegen ein, umkreisen sich,
 Sternen-Burst, dann eure Namen und die Kompatibilität des Tages.
 
@@ -133,7 +149,7 @@ Sternen-Burst, dann eure Namen und die Kompatibilität des Tages.
 | ![Onboarding](docs/screenshots/onboarding.png) | ![Admin-Modal](docs/screenshots/admin.png) |
 
 *Alle Screenshots mit dem Referenzpaar Kim (Löwe) & Alex (Fische) vom 31.10.2026 (Halloween, daher die
-Fledermäuse) — der Generator ist deterministisch, dieselben Stammdaten ergeben am selben Tag exakt
+Fledermäuse), das Feuerwerk vom 26.12.2026 — der Generator ist deterministisch, dieselben Stammdaten ergeben am selben Tag exakt
 dieselben Bilder.*
 
 ## Schnellstart
@@ -160,7 +176,7 @@ Ausführliche Anleitung (Webserver, Synology, Rechte, Troubleshooting):
 Regeln: kein Setup → `409 setup_required`, falsche PIN → `403 wrong_pin`,
 Zukunft → `403 future_locked`, vor der Einrichtung → `404 before_epoch`,
 kaputtes Datum → `422 bad_date`. Die PIN wird nur gehasht gespeichert
-(`password_hash`) und ist bewusst nicht Teil des coupleKey — ein PIN-Wechsel
+(`password_hash`, getrennt von den Stammdaten in `data/pin.php`) und ist bewusst nicht Teil des coupleKey — ein PIN-Wechsel
 lässt alle Flunkoskope in Ruhe.
 Ohne Schreibrechte auf `data/` läuft die Auslieferung trotzdem — der
 Generator ist deterministisch, Persistenz ist nur Einfrieren.
@@ -177,15 +193,19 @@ lib/Couple.php              Stammdaten: laden, validieren, speichern, coupleKey
 lib/Astro.php               Mond, Sonne, Saison, Merkur, Numerologie
 lib/Content.php             Alle Textpools (die Flunk-Redaktion)
 lib/HoroscopeGenerator.php  Baut den Tag aus Pools + Astronomie + Paar
+lib/Pyro.php                Textpools fürs Feuerwerk: Gefühle, Akte, 36 Duette
 lib/Crossword.php           Sonntagsrätsel: freies Kreuzworträtsel mit Lösungswort
 assets/css/styles.css       Cosmic Dark, Motion (Reveal, Nebel, Rätsel-Papier)
 assets/js/app.js            State, Router, Rendering der vier Ansichten, Sofa-Modus
 assets/js/charts.js         Handgerollte SVGs: Radar, Energie, Orbit-Duett, Sternbild
 assets/js/motion.js         Sendestart-Vorspann, Karten-Reveal, Hochzähler, Mond, Puls
 assets/js/games.js          Spielwiese: Rubbellos, Rad, Wer-von-euch, Funkspruch, Rätsel
+assets/js/pyro.js           Feuerwerk-Maschine (WebGL 2): Partikel, See, Steg, Salut
+assets/js/show.js           Feuerwerk der Gefühle: Show, Selbst zünden, Duett, Album, Klang
 assets/js/widgets.js        Sternenhimmel, Kalender, Orakel, Konfetti, Countdown
 assets/js/pdf.js, report.js PDF-Writer + Tagesbericht (komplett im Browser)
 data/couple.json            Stammdaten des Paares (entsteht beim Onboarding)
+data/pin.php                Hash der Admin-PIN (wird nie ausgeliefert)
 data/days/                  Eingefrorene Tage (YYYY-MM-DD.json)
 tools/build-demo.sh         Öffentliche Demo als statische Seite (GitHub Pages)
 .github/workflows/pages.yml Baut + veröffentlicht die Demo (Release, täglich, von Hand)
@@ -217,12 +237,12 @@ unmöglich benommen. Er sitzt jetzt draußen.
 Zu 87,3 %. Der Wert wurde nach demselben Verfahren ermittelt wie alle anderen.
 
 **Was passiert mit unseren Daten?**
-Sie liegen als eine (1) JSON-Datei auf eurem eigenen Server und langweilen
+Sie liegen in zwei kleinen Dateien auf eurem eigenen Server und langweilen
 sich. Kein Tracking, keine Cloud, keine Cookies außer dem Tab-Gedächtnis.
 
 **PIN vergessen?**
-`data/couple.json` auf dem Server löschen → das Onboarding kommt wieder,
-inklusive frischer PIN. Die Sterne verzeihen alles, sie vergessen ja auch alles.
+`data/pin.php` auf dem Server löschen → das Zahnrad fragt nach einer neuen
+PIN, Namen und Archiv bleiben. Die Sterne verzeihen alles, sie vergessen ja auch alles.
 
 ## Unterstützen
 

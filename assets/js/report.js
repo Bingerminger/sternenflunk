@@ -118,7 +118,7 @@ const SFReport = (() => {
     const color = o.color || INK2;
     const maxW = o.maxW ?? 1e9;
 
-    let s = String(str).normalize('NFC');
+    let s = SFPdf.fold(str);
     if (o.upper) s = s.toUpperCase();
 
     const spaceW = SFPdf.measure(' ', font, size) + tracking;
@@ -583,7 +583,11 @@ const SFReport = (() => {
       pg.text(`Sternenflunk ${meta.version || ''} · Amtlicher Tagesbericht`, M, fy,
         { font: 'C', size: 6, color: INK3 });
       if (meta.disclaimer) {
-        pg.text(meta.disclaimer, W / 2, fy, { font: 'HO', size: 6.6, color: INK3, align: 'center' });
+        // Lange Sprüche schrumpfen, statt in Versionszeile oder Seitenzahl zu laufen.
+        const kopf = SFPdf.measure(`Sternenflunk ${meta.version || ''} · Amtlicher Tagesbericht`, 'C', 6);
+        const platz = 2 * (W / 2 - M - kopf - 10);
+        const breit = SFPdf.measure(meta.disclaimer, 'HO', 6.6);
+        pg.text(meta.disclaimer, W / 2, fy, { font: 'HO', size: Math.min(6.6, 6.6 * (platz / breit)), color: INK3, align: 'center' });
       }
       pg.text(`Seite ${i + 1}/${n}`, W - M, fy, { font: 'C', size: 6, color: INK3, align: 'right' });
     });

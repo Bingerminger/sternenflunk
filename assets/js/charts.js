@@ -5,6 +5,11 @@
 'use strict';
 
 const SFCharts = (() => {
+  // Namen kommen aus dem Onboarding-Formular, also nie roh ins Markup.
+  const esc = (s) => String(s)
+    .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+
   const INK = '#efeafd';
   const INK2 = '#b3a9d6';
   const INK3 = '#7d739f';
@@ -109,7 +114,7 @@ const SFCharts = (() => {
       const legend = document.createElement('div');
       legend.className = 'chart-legend';
       legend.innerHTML = series
-        .map((s) => `<span class="legend-chip"><i style="--c:${s.color}"></i>${s.name}</span>`)
+        .map((s) => `<span class="legend-chip"><i style="--c:${s.color}"></i>${esc(s.name)}</span>`)
         .join('');
       container.replaceChildren(legend);
     } else {
@@ -207,7 +212,7 @@ const SFCharts = (() => {
       });
 
       tip.innerHTML = `<span class="mono">${hh}:${mm} Uhr</span>` + series
-        .map((s) => `<span class="row"><i style="background:${s.color}"></i>${s.name} <span class="mono">${s.points[slot]}</span></span>`)
+        .map((s) => `<span class="row"><i style="background:${s.color}"></i>${esc(s.name)} <span class="mono">${s.points[slot]}</span></span>`)
         .join('');
       tip.style.left = `${(x(slot) / W) * rect.width}px`;
       tip.style.top = `${(T / H) * rect.height}px`;

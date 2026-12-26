@@ -1,5 +1,62 @@
 # Changelog
 
+## 2.3.0 — 2026-12-27
+
+Jeden Tag ein Feuerwerk, gezündet aus euren Gefühlen.
+
+- **Feuerwerk der Gefühle:** In „Gemeinsam“ gibt es ab sofort jeden Tag eine
+  eigene Show am See. Zwei sitzen auf dem Steg, darüber steigt auf, was die
+  Sterne heute bei euch gemessen haben: erst das Gefühl der einen Person, dann
+  das der anderen, ein Überraschungsgast, die Kompatibilität als Himmelsschrift
+  und ein großes Finale. Sechs Akte, rund eine Minute, mit Ton auf Wunsch.
+- **Acht Gefühle, acht Effekte:** Verliebtheit malt Herzen, Lachlust
+  prasselt, Geborgenheit hängt als Goldweide bis zum Wasser. Dazu
+  Abenteuerlust, Übermut, Sehnsucht, Stolz und Gelassenheit.
+- **Selbst zünden:** Gefühl wählen, in den Himmel tippen. Wer länger hält,
+  zündet größer. Mit der Himmelsschrift schreibt ihr eure Worte aus Funken.
+- **Gefühls-Duett mit Album:** Beide wählen heimlich ein Gefühl und zünden
+  gemeinsam. Aus jeder Mischung entsteht ein Duett mit eigenem Namen, etwa das
+  „Kicherherz“. 36 gibt es, das Album auf der Spielwiese sammelt sie.
+- **Silvester:** Am 31.12. zählt die Karte bis Mitternacht. Die letzte Minute
+  läuft groß auf der Bühne, danach brennt das neue Jahr am Himmel.
+- **Gefühlslage im persönlichen Flunkoskop:** Jede Person bekommt ihr Gefühl
+  des Tages mit Messwert und einem Salut zum Antippen. An Jackpot-Tagen, beim
+  gelösten Rätsel und bei drei Einigkeiten im Fingerzeig-Duell feiert der
+  Himmel jetzt mit echtem Feuerwerk statt Konfetti.
+- **Rücksicht:** Wer im System „Bewegung reduzieren“ eingestellt hat, bekommt
+  ruhige Standbilder zum Weiterblättern. Browser ohne WebGL 2 zeigen Konfetti.
+  Der Ton ist abschaltbar, das Gerät merkt sich die Wahl.
+
+Dazu eine gründliche Durchsicht von 2.2.1:
+
+- **Sicherheit — PIN-Hash getrennt abgelegt:** Webserver, die den Ordner
+  `data/` direkt ausliefern, gaben mit `data/couple.json` auch den Hash der
+  Admin-PIN heraus. Er liegt jetzt in `data/pin.php` und wird nie
+  ausgeliefert; bestehende Installationen ziehen beim ersten Aufruf von selbst
+  um. Wer mag, setzt danach unter ⚙ eine neue PIN.
+- **Namen sind nur noch Text:** Spitze Klammern in einem Namen brachten die
+  Diagramme durcheinander.
+- **PDF-Bericht:** Namen wie Łukasz oder Ayşe verlieren keine Buchstaben mehr.
+- **Mond:** Die gezeichnete Sichel zeigt an allen Tagen zur richtigen Seite.
+- **Blättern:** Schnelles Tippen überspringt keinen Tag mehr und zeigt nie
+  einen anderen Tag an, als oben steht. Ein Link auf einen Tag außerhalb des
+  Archivs führt zu heute, und wer die App über Nacht offen lässt, landet am
+  Morgen auf dem neuen Tag.
+- **Spielstände:** Lose, Duell und Rätsel gehören jetzt zum jeweiligen Paar.
+  Nach geänderten Stammdaten taucht kein alter Stand mehr auf.
+- **Browser ohne Speicher:** Die App startet auch, wenn der Browser das
+  Speichern verbietet, etwa im strengen Privatmodus.
+- **Tempo:** Vorspann, Sternenhimmel und Konfetti laufen auf Bildschirmen mit
+  120 Hz nicht mehr doppelt so schnell.
+- **Tastatur:** Tab führt aus dem Kreuzworträtsel heraus, Enter überspringt den
+  Vorspann, ohne dahinter etwas auszulösen.
+- **Schreibweise geändert:** Aus „kim“ wird „Kim“ jetzt auch in bereits
+  ausgelieferten Tagen.
+- **Technik:** Neue Sektion `feuerwerk`, wird in eingefrorenen Tagen
+  nachgerüstet; alle bisherigen Inhalte bleiben Zeichen für Zeichen gleich.
+  Partikel, Spiegelung und Klang entstehen im Browser, ohne Bibliothek und
+  ohne nachgeladene Datei.
+
 ## 2.2.1 — 2026-10-31
 
 Wer mag, kann der Flunk-Redaktion jetzt einen Kaffee spendieren.

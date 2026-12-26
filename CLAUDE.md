@@ -31,9 +31,12 @@ frotzelnd, leicht frivol, Fake-Präzision als Humor-Werkzeug.
   Onboarding & Admin nutzen denselben Endpoint). `since` = Erstinstallation
   = Kalender-Untergrenze (Epoche); bleibt bei Stammdaten-Änderungen erhalten.
 - **Admin-PIN:** beim Onboarding festgelegt (4–8 Ziffern, `Couple::PIN_PATTERN`),
-  als `pinHash` (`password_hash`) in couple.json. Jede Stammdaten-Änderung
+  als `password_hash` in `data/pin.php` (seit 2.3; vorher `pinHash` in
+  couple.json — `Couple::load()` zieht den Alt-Stand von selbst um). Grund:
+  nginx liefert `data/*.json` direkt aus, eine PHP-Datei mit `exit` davor
+  nicht. Den Hash nie wieder in eine JSON-Datei schreiben. Jede Stammdaten-Änderung
   verlangt `pin` im Body (falsch → 403 wrong_pin), optional `newPin` zum
-  Wechseln. Fehlt `pinHash` (Alt-Stand), verhält sich setup wie Onboarding
+  Wechseln. Fehlt der Hash (Datei gelöscht), verhält sich setup wie Onboarding
   und legt die PIN an (`meta.pinSet` steuert das Frontend-Formular).
   **Invariante: Die PIN ist NICHT Teil des coupleKey** — PIN-Wechsel darf
   die Zeitlinie nicht verschieben. Leichte Barriere, bewusst ohne
@@ -78,13 +81,30 @@ frotzelnd, leicht frivol, Fake-Präzision als Humor-Werkzeug.
   `prefers-reduced-motion`.
 - **Spielwiese (`assets/js/games.js`):** Spielstände nur im localStorage
   (`sflunk_rubbel`, `sflunk_wer`, `sflunk_sofa`, `sflunk_oracle`,
-  `sflunk_xw`), keine Server-Writes.
+  `sflunk_xw`, `sflunk_duett`), keine Server-Writes.
 - **Sonntagsrätsel (2.1, `lib/Crossword.php`):** freies Kreuzworträtsel,
   Seed `"$sonntag|raetsel|$coupleKey"` ⇒ eine Woche (So–Sa) = ein Rätsel
   (statischer Wochen-Cache im Generator). Regeln: Wörter berühren sich nur an
   Kreuzungen, max. 11×11. Antworten in Kreuzworträtsel-Schreibweise
   (`Crossword::normalize`: Ä→AE, Ö→OE, Ü→UE, ß→SS). Lösungswörter nur aus
   häufigen Buchstaben, sonst findet der Generator keine Felder dafür.
+- **Feuerwerk der Gefühle (2.3):** Sektion `feuerwerk` (Seeds
+  `|feuerwerk|…`), Texte in `lib/Pyro.php`, Maschine `assets/js/pyro.js`
+  (`SFPyro`, WebGL 2, geschlossene Partikelbahnen, `seeded` für stabile
+  Bilder), Bühne/Klang/Album `assets/js/show.js` (`SFShow`).
+  Der **Gefühlskatalog lebt doppelt**: Schlüssel + Texte in `Pyro::GEFUEHLE`,
+  Farbe/Emoji/Name/Effekt in `SFPyro.FEELINGS`. Die Reihenfolge ist Teil des
+  Duett-Schlüssels (`x+y`, Album-Stände auf den Geräten!) — neue Gefühle nur
+  hinten anhängen, samt aller neuen `DUETTE`.
+  `prefers-reduced-motion` ⇒ Standbilder mit „Weiter“, kein WebGL 2 ⇒
+  Konfetti (`jubel()` in app.js entscheidet). Silvester: `silvesterWache()` in
+  app.js öffnet die Bühne zur letzten Minute, `SFShow.jahreswechsel()` zählt.
+- **Spielstände gehören zum Paar:** Schlüssel in `sflunk_rubbel/wer/xw` sind
+  `id@coupleKey` (Alt-Schlüssel ohne `@` werden noch gelesen), `sflunk_duett`
+  ist `{coupleKey: {duett: datum}}`, `sflunk_ton` gilt pro Gerät. Zugriffe auf
+  localStorage immer absichern (`merke`/`gemerkt`) — er kann gesperrt sein.
+- **URL-Hash:** `#paar` = heute, `#paar/JJJJ-MM-TT` = Archiv-Tag. Heute steht
+  bewusst ohne Datum, sonst öffnet ein Lesezeichen für immer den alten Tag.
 - Cache-Busting: Asset-Links in `index.html` tragen `?v=<VERSION>` — bei
   Asset-Änderungen Version in `config.php`, `VERSION` und `index.html` anheben.
 - ♈–♓ rendern browserabhängig als Emoji-Kachel oder Textglyphe — die App
@@ -96,7 +116,7 @@ frotzelnd, leicht frivol, Fake-Präzision als Humor-Werkzeug.
 php -S localhost:8018    # im Projektroot; http://localhost:8018
 ```
 
-- Onboarding zurücksetzen: `rm data/couple.json` (Archiv zusätzlich:
+- Onboarding zurücksetzen: `rm data/couple.json data/pin.php` (Archiv zusätzlich:
   `rm data/days/*.json`).
 - Wissensgraph: `graphify query "<frage>"` für Codebase-Fragen
   (`graphify-out/` ist gitignored, nur lokal); nach Code-Änderungen
@@ -152,8 +172,8 @@ php -S localhost:8018    # im Projektroot; http://localhost:8018
 - Datums-Validierung serverseitig (Regex + `checkdate`), Zukunfts-Sperre ist
   Server-Sache — der Client-Kalender ist nur Komfort.
 - `data/days/`-Schreiben ist best effort (`@`): ohne Schreibrechte läuft die
-  App dank Determinismus trotzdem korrekt. `data/couple.json` dagegen MUSS
-  schreibbar sein (sonst 500 mit Klartext-Hinweis beim Setup).
+  App dank Determinismus trotzdem korrekt. `data/couple.json` und
+  `data/pin.php` dagegen MÜSSEN schreibbar sein (sonst 500 mit Klartext-Hinweis beim Setup).
 - Kein Auth: Heimnetz-App. Jeder mit Netzzugriff kann via Zahnrad die
   Stammdaten ändern — bewusste Entscheidung, in INSTALL.md dokumentiert.
 - Zeitzone: Europe/Berlin, Sonnenzeiten-Standort Leipzig — beides in

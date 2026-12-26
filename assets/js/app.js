@@ -68,8 +68,13 @@
   // Wer angeschlagen ist, bekommt die Genesungs-Edition. Gilt pro Tag und
   // Person, lebt nur auf diesem Gerät (localStorage) und vergisst sich selbst.
 
+  // Speicher kann gesperrt sein (privater Modus, Browser-Richtlinie) — die App
+  // läuft dann trotzdem, sie merkt sich nur nichts.
+  const merke = (key, value) => { try { localStorage.setItem(key, value); } catch { /* egal */ } };
+  const gemerkt = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+
   function sofaStore() {
-    try { return JSON.parse(localStorage.getItem('sflunk_sofa') || '{}'); } catch { return {}; }
+    try { return JSON.parse(gemerkt('sflunk_sofa') || '{}'); } catch { return {}; }
   }
 
   function sofaOn(date, slot) {
@@ -81,8 +86,8 @@
     const list = new Set(store[date] || []);
     if (list.has(slot)) list.delete(slot); else list.add(slot);
     store[date] = [...list];
-    for (const d of Object.keys(store).sort().slice(0, -14)) delete store[d];
-    try { localStorage.setItem('sflunk_sofa', JSON.stringify(store)); } catch { /* egal */ }
+    for (const d of Object.keys(store).filter((k) => k !== date).sort().slice(0, -13)) delete store[d];
+    merke('sflunk_sofa', JSON.stringify(store));
     return list.has(slot);
   }
 
@@ -160,8 +165,9 @@
 
   const state = {
     meta: null,          // { serverToday, epoch, version, configured, couple, signs }
-    date: null,          // ausgewählter Tag
-    view: localStorage.getItem('sflunk_view') || 'paar',
+    date: null,          // angezeigter Tag
+    ziel: null,          // Tag, der gerade geladen wird (sonst = date)
+    view: gemerkt('sflunk_view') || 'paar',
     cache: new Map(),    // date → day
     orbitCtrl: null,
     booted: false,       // Navigation/Kalender/Countdown schon verdrahtet?
@@ -384,38 +390,67 @@
 
   // ---------------------------------------------------------------- Router
 
+  // Heute steht ohne Datum in der Adresse (#paar): Sonst zeigte ein über Nacht
+  // offener oder wiederhergestellter Tab am Morgen den Tag von gestern.
   function parseHash() {
-    const m = location.hash.match(/^#(\d{4}-\d{2}-\d{2})(?:\/(a|b|paar|spiel))?$/);
-    return m ? { date: m[1], view: m[2] || state.view } : null;
+    const m = location.hash.match(/^#(?:(\d{4}-\d{2}-\d{2})(?:\/(a|b|paar|spiel))?|(a|b|paar|spiel))$/);
+    return m ? { date: m[1] || null, view: m[2] || m[3] || state.view } : null;
   }
 
   function writeHash() {
-    const next = `#${state.date}/${state.view}`;
+    const next = state.date === state.meta.serverToday ? `#${state.view}` : `#${state.date}/${state.view}`;
     if (location.hash !== next) history.replaceState(null, '', next);
   }
 
+  let anlauf = 0;
+
   async function goTo(date, view = state.view) {
+    const mein = ++anlauf; // nur die jüngste Navigation darf zeichnen
+    state.ziel = date;
     try {
+      SFShow.aufraeumen();
       viewEl.innerHTML = '<div class="skeleton">✶ Sterne werden geflunkert …</div>';
       const day = await fetchDay(date);
+      if (mein !== anlauf) return;
       state.date = date;
       state.view = view;
-      localStorage.setItem('sflunk_view', view);
+      merke('sflunk_view', view);
       writeHash();
       render(day);
     } catch (err) {
+      if (mein !== anlauf) return;
       if (err.code === 'setup_required') { showOnboarding(); return; }
       SFWidgets.toast(err.message);
-      if (state.date) {
+      state.ziel = state.date;
+      const bisher = state.cache.get(state.date);
+      if (bisher) {
         writeHash(); // abgelehnte Navigation → Hash zurückdrehen
-        render(state.cache.get(state.date));
+        render(bisher);
+      } else if (date !== state.meta.serverToday) {
+        await goTo(state.meta.serverToday, view);
+      } else {
+        viewEl.innerHTML = neuVerbinden(err);
       }
     }
+  }
+
+  const neuVerbinden = (err) => `<div class="skeleton">☄️ ${esc(err.message)}<br><br>
+        <button class="btn" onclick="location.reload()">Neu verbinden</button></div>`;
+
+  /** Ansicht wechseln — auch, während noch ein anderer Tag lädt. */
+  function zeigeAnsicht(view) {
+    const day = state.cache.get(state.date);
+    if (!day || state.ziel !== state.date) { goTo(state.ziel || state.meta.serverToday, view); return; }
+    state.view = view;
+    merke('sflunk_view', view);
+    writeHash();
+    render(day);
   }
 
   // ------------------------------------------------------------- Rendering
 
   function render(day) {
+    SFShow.aufraeumen();
     applyDeco(day.date);
     renderHeader(day);
     renderTicker(day);
@@ -436,7 +471,8 @@
 
   /** Re-Render ohne Netz (Sofa-Schalter, Sprung-Links, Vorspann-Wiederholung). */
   function rerender() {
-    render(state.cache.get(state.date));
+    const day = state.cache.get(state.date);
+    if (day) render(day);
   }
 
   function renderHeader(day) {
@@ -444,7 +480,9 @@
     $('#astroTicker').hidden = false;
     $('#countdownRow').hidden = false;
 
-    $('#dateLabel').textContent = day.displayDate;
+    // Am Handy reicht der Platz nur für die Kurzform: „Fr., 1. Jan. 2027“
+    const kurz = new Date(`${day.date}T12:00:00`).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    $('#dateLabel').innerHTML = `<span class="date-lang">${esc(day.displayDate)}</span><span class="date-kurz">${esc(kurz)}</span>`;
     const { serverToday, epoch } = state.meta;
     $('#prevDay').disabled = day.date <= epoch;
     $('#nextDay').disabled = day.date >= serverToday;
@@ -479,7 +517,7 @@
   function renderTicker(day) {
     const a = day.astro;
     $('#astroTicker').innerHTML = `
-      <div class="astro-chip astro-chip--moon">${SFMotion.moonSvg(a.moon.illumination, a.moon.group)}
+      <div class="astro-chip astro-chip--moon">${SFMotion.moonSvg(a.moon.illumination, SFMotion.moonWaxing(day.date))}
         <div><strong>${esc(a.moon.name)}</strong><br>
         <span class="mono">${a.moon.illumination} % beleuchtet</span></div></div>
       <div class="astro-chip">☀️ <strong>${esc(a.sun.location)}</strong> <span class="mono">${a.sun.rise}–${a.sun.set}</span><br>
@@ -587,6 +625,8 @@
         <p class="gluck-extra">Heute Glück bringt: <strong>${esc(p.glueck.item)}</strong>.</p>
       </section>
 
+      ${day.feuerwerk ? `<section class="card ${cls} s12" id="lageCard"></section>` : ''}
+
       <section class="card ${cls} s5">
         <div class="eyebrow">Messwerte · Radar</div>
         <h3>Die Tageswerte</h3>
@@ -623,6 +663,8 @@
         <div class="eyebrow">Amtliche Sternen-Warnung</div>
         <p class="lead">⚠️ ${esc(p.warnung)}</p>
       </section>`;
+
+    if ($('#lageCard')) SFShow.lage($('#lageCard'), { day, slot: p.slot });
 
     SFCharts.radar($('#radarChart'), {
       labels: [...p.categories.map((c) => c.title.split(' ')[0]), 'Gesamt'],
@@ -713,9 +755,7 @@
           : 'tiefenentspannt';
 
     // Teaser zählt, welche Lose heute noch unter der Folie liegen.
-    let rubbel = {};
-    try { rubbel = JSON.parse(localStorage.getItem('sflunk_rubbel') || '{}'); } catch { rubbel = {}; }
-    const offen = ['a', 'b'].filter((s) => !rubbel[`${day.date}-${s}`]).length;
+    const offen = SFGames.rubbelOffen(day.date, day.coupleKey);
     const teaserTitle = (day.raetsel && isSunday(day.date) && !raetselSolved(day))
       ? '🧩 Das Sonntagsrätsel ist da — mit Lösungswort!'
       : (offen === 2 ? 'Zwei Rubbellose warten auf euch.'
@@ -753,6 +793,8 @@
           </div>
         </div>
       </section>
+
+      ${day.feuerwerk ? '<section class="card card--c s12 fw-card" id="fwCard"></section>' : ''}
 
       <section class="card card--c s6">
         <div class="eyebrow">Klimadaten · Beziehung</div>
@@ -847,6 +889,10 @@
         </div>
       </section>` : '<section class="card card--c s12" id="oracleCard"></section>'}`;
 
+    if ($('#fwCard')) {
+      SFShow.karte($('#fwCard'), { day, heute: day.date === state.meta.serverToday, onClose: nachDerShow });
+    }
+
     state.orbitCtrl = SFCharts.orbit($('#orbitStage'), {
       pct: k.pct,
       aColor: COLOR.paSoft,
@@ -897,7 +943,7 @@
     viewEl.innerHTML = `
       <section class="card card--g s12 spiel-head">
         <div class="eyebrow">Spielwiese · ${esc(day.displayDate)}</div>
-        <h3>Heute im Programm: ${day.raetsel && isSunday(day.date) ? 'Rätseln, ' : ''}Rubbeln, Drehen, Zeigen, Funken.</h3>
+        <h3>Heute im Programm: ${day.raetsel && isSunday(day.date) ? 'Rätseln, ' : ''}Rubbeln, Zündeln, Zeigen, Drehen, Funken.</h3>
         <p>Alles für zwei, alles auf einem Gerät. Der Sternenflunk übernimmt keine Haftung für Lachfalten.</p>
       </section>
 
@@ -908,6 +954,8 @@
 
       ${day.raetsel && !isSunday(day.date) ? '<section class="card card--c s12 xw-card" id="xwCard"></section>' : ''}
 
+      ${day.feuerwerk ? '<section class="card card--g s12" id="duettCard"></section>' : ''}
+
       <section class="card card--g s12" id="werCard"></section>
 
       <section class="card card--g s6" id="wheelCard"></section>
@@ -915,17 +963,23 @@
 
       <section class="card card--c s12" id="oracleCard"></section>`;
 
-    const burst = () => SFWidgets.confettiBurst($('#confetti'), [COLOR.goldSoft, COLOR.paSoft, COLOR.pbSoft, '#efeafd']);
+    const paar = day.coupleKey;
+    const lose = (slot) => (box) => {
+      const r = box.getBoundingClientRect();
+      jubel({ feelings: [day.feuerwerk?.lage[slot].gefuehl || 'stolz', 'lachlust', 'verliebtheit'], count: 3, at: [(r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight] });
+    };
 
     SFGames.scratch($('#rubbelA'), {
-      id: `${day.date}-a`, from: pb.name, to: pa.name, text: sp.gutschein.a, accent: COLOR.paSoft, onReveal: burst,
+      id: `${day.date}-a`, paar, from: pb.name, to: pa.name, text: sp.gutschein.a, accent: COLOR.paSoft, onReveal: lose('a'),
     });
     SFGames.scratch($('#rubbelB'), {
-      id: `${day.date}-b`, from: pa.name, to: pb.name, text: sp.gutschein.b, accent: COLOR.pbSoft, onReveal: burst,
+      id: `${day.date}-b`, paar, from: pa.name, to: pb.name, text: sp.gutschein.b, accent: COLOR.pbSoft, onReveal: lose('b'),
     });
     SFGames.werVonUns($('#werCard'), {
-      id: day.date, fragen: sp.werVonUns.fragen, fazit: sp.werVonUns.fazit, a: pa.name, b: pb.name,
+      id: day.date, paar, fragen: sp.werVonUns.fragen, fazit: sp.werVonUns.fazit, a: pa.name, b: pb.name,
+      onEinig: () => jubel({ count: 5 }),
     });
+    if ($('#duettCard')) SFShow.albumKarte($('#duettCard'), { day, onClose: nachDerShow });
     SFGames.wheel($('#wheelCard'), { a: pa.name, b: pb.name, aColor: COLOR.paSoft, bColor: COLOR.pbSoft });
     SFGames.funk($('#funkCard'), {
       a: pa.name, b: pb.name, funkA: sp.funk.a, funkB: sp.funk.b, aColor: COLOR.paSoft, bColor: COLOR.pbSoft,
@@ -933,10 +987,9 @@
     if (day.raetsel) {
       SFGames.crossword($('#xwCard'), {
         puzzle: day.raetsel,
-        a: pa.name,
-        b: pb.name,
+        paar,
         onSolved: () => {
-          SFWidgets.confettiBurst($('#confetti'), [COLOR.goldSoft, COLOR.paSoft, COLOR.pbSoft, COLOR.violet]);
+          jubel({ count: 9 });
           renderTabs();
         },
       });
@@ -949,12 +1002,7 @@
   const isSunday = (date) => new Date(`${date}T12:00:00`).getDay() === 0;
 
   function raetselSolved(day) {
-    if (!day?.raetsel) return true;
-    try {
-      return Boolean(JSON.parse(localStorage.getItem('sflunk_xw') || '{}')[day.raetsel.woche]?.solved);
-    } catch {
-      return false;
-    }
+    return !day?.raetsel || SFGames.raetselGeloest(day.raetsel, day.coupleKey);
   }
 
   // Sprung-Links innerhalb der Ansichten (Teaser, Pflegeauftrag)
@@ -962,10 +1010,7 @@
     viewEl.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-goto]');
       if (!btn) return;
-      state.view = btn.dataset.goto;
-      localStorage.setItem('sflunk_view', state.view);
-      writeHash();
-      rerender();
+      zeigeAnsicht(btn.dataset.goto);
       window.scrollTo({ top: Math.max(0, $('#tabs').offsetTop - 12), behavior: SFMotion.reducedMotion() ? 'auto' : 'smooth' });
     });
   }
@@ -979,11 +1024,12 @@
   async function maybeIntro(day, force = false) {
     if (!force) {
       if (day.date !== state.meta.serverToday) return;
-      try { if (localStorage.getItem('sflunk_intro') === day.date) return; } catch { return; }
+      if (gemerkt('sflunk_intro') === day.date) return;
     }
-    try { localStorage.setItem('sflunk_intro', day.date); } catch { /* egal */ }
+    merke('sflunk_intro', day.date);
     const sp = Array.isArray(day.special) && day.special[0] ? `${day.special[0].emoji} ${day.special[0].title}` : '';
     const k = day.couple.kompatibilitaet;
+    SFShow.aufraeumen();
     viewEl.innerHTML = '';
     await SFMotion.intro({
       a: { name: day.a.name, glyph: glyphText(day.a.glyph) },
@@ -1000,9 +1046,60 @@
     const k = day.couple.kompatibilitaet;
     if (state.view !== 'paar' || k.special !== 'jackpot') return;
     if (day.date !== state.meta.serverToday) return;
-    if (localStorage.getItem('sflunk_jackpot') === day.date) return;
-    localStorage.setItem('sflunk_jackpot', day.date);
-    SFWidgets.confettiBurst($('#confetti'));
+    if (gemerkt('sflunk_jackpot') === day.date) return;
+    merke('sflunk_jackpot', day.date);
+    jubel({ feelings: ['stolz', 'verliebtheit', 'geborgenheit', 'lachlust'], count: 7 });
+  }
+
+  /** Belohnung: Raketen über der Seite, auf älteren Geräten Konfetti. */
+  function jubel(opts) {
+    if (!SFPyro.salut(opts)) {
+      SFWidgets.confettiBurst($('#confetti'), [COLOR.goldSoft, COLOR.paSoft, COLOR.pbSoft, COLOR.violet]);
+    }
+  }
+
+  // ------------------------------------------------- Mitternacht & Silvester
+
+  let neuerTag = false;
+
+  function neuLaden() {
+    state.cache.clear();
+    // Kurzer Aufschub, falls die Uhr des Servers einen Hauch nachgeht
+    setTimeout(() => location.reload(), 2500);
+  }
+
+  /** Läuft um Mitternacht gerade eine Show, wartet der neue Tag bis zum Schluss. */
+  function nachDerShow() {
+    if (neuerTag) neuLaden();
+  }
+
+  /**
+   * Am 31.12.: Restzeit auf der Karte mitlaufen lassen und die Bühne eine
+   * Minute vor Mitternacht von selbst öffnen — wenn die App zu sehen ist und
+   * niemand gerade etwas ausfüllt.
+   */
+  function silvesterWache() {
+    let geoeffnet = false;
+    const wache = () => {
+      const now = new Date();
+      if (now.getMonth() !== 11 || now.getDate() !== 31) return;
+      const rest = SFShow.jahreswechsel(now) - now;
+      const min = Math.floor(rest / 60000);
+      document.querySelectorAll('[data-silvester]').forEach((n) => {
+        n.textContent = min >= 60
+          ? `${Math.floor(min / 60)} Std ${min % 60} Min`
+          : `${min}:${String(Math.floor(rest / 1000) % 60).padStart(2, '0')} Min`;
+      });
+      const day = state.cache.get(state.meta.serverToday);
+      const frei = !document.hidden && !SFShow.offen() && !document.querySelector('.intro')
+        && ['#adminModal', '#calendarModal', '#setupOverlay'].every((s) => $(s).hidden);
+      if (rest <= 60000 && !geoeffnet && frei && day?.feuerwerk) {
+        geoeffnet = true;
+        SFShow.zeigen('silvester', day, { onClose: nachDerShow });
+      }
+    };
+    wache();
+    setInterval(wache, 1000);
   }
 
   // Tagesbericht des angezeigten Tages als PDF — komplett clientseitig
@@ -1030,8 +1127,9 @@
   }
 
   function shiftDay(delta) {
-    const d = new Date(state.date + 'T12:00:00');
-    d.setDate(d.getDate() + delta);
+    // Vom Ziel aus rechnen: Zweimal schnell tippen heißt zwei Tage weiter.
+    const d = new Date(`${state.ziel || state.date}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + delta);
     const iso = d.toISOString().slice(0, 10);
     if (iso < state.meta.epoch || iso > state.meta.serverToday) return;
     goTo(iso);
@@ -1050,18 +1148,17 @@
       day = await fetchDay(null);
     } catch (err) {
       if (err.code === 'setup_required') { showOnboarding(); return; }
-      viewEl.innerHTML = `<div class="skeleton">☄️ ${esc(err.message)}<br><br>
-        <button class="btn" onclick="location.reload()">Neu verbinden</button></div>`;
+      viewEl.innerHTML = neuVerbinden(err);
       return;
     }
 
     // Deep-Link auf einen Alt-Tag?
-    if (fromHash && fromHash.date !== day.date &&
+    if (fromHash?.date && fromHash.date !== day.date &&
         fromHash.date >= state.meta.epoch && fromHash.date <= state.meta.serverToday) {
-      state.date = fromHash.date;
       await goTo(fromHash.date, state.view);
     } else {
       state.date = day.date;
+      state.ziel = day.date;
       writeHash();
       await maybeIntro(day);
       render(day);
@@ -1096,18 +1193,13 @@
       brandTimer = setTimeout(() => { brandTaps = 0; }, 2500);
       if (brandTaps >= 5) {
         brandTaps = 0;
-        SFWidgets.confettiBurst($('#confetti'));
+        jubel({ count: 8 });
         SFWidgets.toast('Flunk-Kern gefunden! Geheimlevel freigeschaltet: einfach weiter füreinander da sein. 🛸');
       }
     });
 
     document.querySelectorAll('.tab').forEach((tab) => {
-      tab.addEventListener('click', () => {
-        state.view = tab.dataset.view;
-        localStorage.setItem('sflunk_view', state.view);
-        writeHash();
-        render(state.cache.get(state.date));
-      });
+      tab.addEventListener('click', () => zeigeAnsicht(tab.dataset.view));
     });
 
     const cal = SFWidgets.calendar({
@@ -1124,14 +1216,17 @@
 
     window.addEventListener('hashchange', () => {
       const h = parseHash();
-      if (h && (h.date !== state.date || h.view !== state.view)) goTo(h.date, h.view);
+      if (!h) return;
+      const date = h.date || state.meta.serverToday;
+      if (date !== state.ziel || h.view !== state.view) goTo(date, h.view);
     });
 
     // Mitternachts-Magie: neuer Tag → frisch laden
     SFWidgets.countdown($('#countdown'), () => {
-      state.cache.clear();
-      location.reload();
+      neuerTag = true;
+      if (!SFShow.offen()) neuLaden();
     });
+    silvesterWache();
   }
 
   function demoBanner() {
@@ -1150,8 +1245,7 @@
     try {
       await fetchMeta();
     } catch (err) {
-      viewEl.innerHTML = `<div class="skeleton">☄️ ${esc(err.message)}<br><br>
-        <button class="btn" onclick="location.reload()">Neu verbinden</button></div>`;
+      viewEl.innerHTML = neuVerbinden(err);
       return;
     }
 

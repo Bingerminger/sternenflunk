@@ -2,6 +2,7 @@
 # Deploy-Skripte enthalten private Synology-Pfade/URLs — nur lokal.
 tools/deploy-*.sh
 data/couple.json
+data/pin.php
 data/days/*.json
 data/days/*.tmp.*
 .playwright-mcp/

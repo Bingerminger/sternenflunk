@@ -30,11 +30,57 @@ const SFGames = (() => {
     try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* privat-Modus: egal */ }
   }
 
-  /** Nur die letzten N Einträge behalten — der Speicher soll nicht wuchern. */
-  function prune(obj, keep = 40) {
-    const keys = Object.keys(obj).sort();
-    while (keys.length > keep) delete obj[keys.shift()];
+  /**
+   * Nur die letzten N Einträge behalten — der Speicher soll nicht wuchern.
+   * Der eben geschriebene Eintrag bleibt immer, auch wenn er zu einem alten
+   * Archiv-Tag gehört.
+   */
+  function prune(obj, keep, fresh) {
+    const keys = Object.keys(obj).filter((k) => k !== fresh).sort();
+    while (keys.length > keep - 1) delete obj[keys.shift()];
     return obj;
+  }
+
+  /**
+   * Spielstände je Paar: Zwei Paare auf einem Gerät (oder ein Paar nach
+   * geänderten Stammdaten) teilen sich keinen Stand. Einträge aus der Zeit
+   * vor 2.3 kannten nur das Datum; sie zählen weiter, bis sie neu
+   * geschrieben werden.
+   */
+  const slot = (id, paar) => (paar ? `${id}@${paar}` : id);
+
+  function stand(key, id, paar) {
+    const all = load(key, {});
+    return all[slot(id, paar)] ?? all[id] ?? null;
+  }
+
+  function merken(key, id, paar, value, keep) {
+    const all = load(key, {});
+    delete all[id];
+    all[slot(id, paar)] = value;
+    save(key, prune(all, keep, slot(id, paar)));
+  }
+
+  const rubbelOffen = (date, paar) =>
+    ['a', 'b'].filter((s) => !stand('sflunk_rubbel', `${date}-${s}`, paar)).length;
+
+  /** Fingerabdruck des Gitters: Ändert sich das Rätsel, beginnt es von vorn. */
+  function gitterKey(P) {
+    let h = 5381;
+    for (const ch of JSON.stringify([P.grid, P.loesung.wort])) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0;
+    return h.toString(36);
+  }
+
+  function raetselStand(P, paar) {
+    const st = stand('sflunk_xw', P.woche, paar);
+    if (!st) return null;
+    if (st.gitter) return st.gitter === gitterKey(P) ? st : null;
+    // Alt-Stand ohne Fingerabdruck: gilt, solange jeder Buchstabe ein Feld trifft
+    const passt = Object.keys(st.letters || {}).every((k) => {
+      const [r, c] = k.split(',').map(Number);
+      return (P.grid[r]?.[c] ?? '#') !== '#';
+    });
+    return passt ? st : null;
   }
 
   // ----------------------------------------------------------------- Rubbellos
@@ -43,9 +89,8 @@ const SFGames = (() => {
    * Gutschein unter Goldfolie. Ab ~50 % freigerubbelt fällt die Folie ab.
    * id = eindeutig pro Tag + Empfänger, damit der Zustand erhalten bleibt.
    */
-  function scratch(container, { id, from, to, text, accent, onReveal }) {
-    const store = load('sflunk_rubbel', {});
-    const done = Boolean(store[id]);
+  function scratch(container, { id, paar, from, to, text, accent, onReveal }) {
+    const done = Boolean(stand('sflunk_rubbel', id, paar));
 
     container.innerHTML = `
       <div class="eyebrow">Kosmisches Rubbellos · für ${esc(to)}</div>
@@ -145,11 +190,10 @@ const SFGames = (() => {
       finished = true;
       box.classList.add('is-done');
       hint.textContent = 'Glückwunsch! Gutschein gültig ab sofort. Einlösen ausdrücklich erwünscht. ✨';
-      const s = load('sflunk_rubbel', {});
-      s[id] = Date.now();
-      save('sflunk_rubbel', prune(s, 60));
+      merken('sflunk_rubbel', id, paar, Date.now(), 60);
+      window.removeEventListener('resize', onResize);
       buzz([10, 40, 10]);
-      if (onReveal) onReveal();
+      if (onReveal) onReveal(box);
     }
 
     canvas.addEventListener('pointerdown', (e) => {
@@ -173,12 +217,14 @@ const SFGames = (() => {
 
     paintFoil();
     let lastW = w;
-    window.addEventListener('resize', () => {
-      if (!finished && box.isConnected && box.offsetWidth !== lastW) {
+    function onResize() {
+      if (!box.isConnected) { window.removeEventListener('resize', onResize); return; }
+      if (!finished && box.offsetWidth !== lastW) {
         lastW = box.offsetWidth;
         paintFoil();
       }
-    });
+    }
+    window.addEventListener('resize', onResize);
   }
 
   // ------------------------------------------------------ Entscheidungsrad
@@ -346,10 +392,9 @@ const SFGames = (() => {
 
   // ------------------------------------------- „Wer von euch?“ mit Countdown
 
-  function werVonUns(container, { id, fragen, fazit, a, b }) {
-    const all = load('sflunk_wer', {});
-    let st = all[id] || { i: 0, votes: [] };
-    const persist = () => { all[id] = st; save('sflunk_wer', prune(all)); };
+  function werVonUns(container, { id, paar, fragen, fazit, a, b, onEinig }) {
+    let st = stand('sflunk_wer', id, paar) || { i: 0, votes: [] };
+    const persist = () => merken('sflunk_wer', id, paar, st, 40);
 
     function view(html) {
       const stage = container.querySelector('.wer-stage');
@@ -363,8 +408,8 @@ const SFGames = (() => {
       <div class="eyebrow">Fingerzeig-Duell · Wer von euch?</div>
       <div class="wer-stage"></div>`;
 
-    function showQuestion() {
-      if (st.i >= fragen.length) { showResult(); return; }
+    function showQuestion(frisch = false) {
+      if (st.i >= fragen.length) { showResult(frisch); return; }
       view(`
         <div class="wer-progress mono">Frage ${st.i + 1} von ${fragen.length}</div>
         <p class="wer-q">${esc(fragen[st.i])}</p>
@@ -401,11 +446,11 @@ const SFGames = (() => {
         st.votes.push(btn.dataset.v);
         st.i++;
         persist();
-        showQuestion();
+        showQuestion(true);
       }));
     }
 
-    function showResult() {
+    function showResult(frisch) {
       const einig = st.votes.filter((v) => v !== 'x').length;
       const na = st.votes.filter((v) => v === 'a').length;
       const nb = st.votes.filter((v) => v === 'b').length;
@@ -423,7 +468,7 @@ const SFGames = (() => {
         persist();
         showQuestion();
       });
-      if (einig === fragen.length && window.SFWidgets) SFWidgets.confettiBurst(document.getElementById('confetti'));
+      if (frisch && einig === fragen.length && onEinig) onEinig();
     }
 
     if (st.i === 0 && st.votes.length === 0) {
@@ -432,7 +477,7 @@ const SFGames = (() => {
         <p class="wer-help">Ihr lest die Frage, zählt gemeinsam runter und zeigt gleichzeitig auf die Person, die es ist.
           Einigkeit bringt Sternenpunkte, Uneinigkeit bringt Gesprächsstoff.</p>
         <button type="button" class="btn btn--gold wer-start">Los geht’s</button>`);
-      container.querySelector('.wer-start').addEventListener('click', showQuestion);
+      container.querySelector('.wer-start').addEventListener('click', () => showQuestion());
     } else {
       showQuestion();
     }
@@ -558,12 +603,11 @@ const SFGames = (() => {
    * System-Tastatur würde das halbe Gitter verdecken), am Rechner geht
    * auch die echte Tastatur. Fortschritt pro Woche im localStorage.
    */
-  function crossword(container, { puzzle, a, b, onSolved }) {
+  function crossword(container, { puzzle, paar, onSolved }) {
     const P = puzzle;
-    const key = P.woche;
-    const all = load('sflunk_xw', {});
-    const st = all[key] || { letters: {}, hints: 0, start: null, solved: null, revealed: {} };
-    const persist = () => { all[key] = st; save('sflunk_xw', prune(all, 12)); };
+    const st = raetselStand(P, paar) || { letters: {}, hints: 0, start: null, solved: null, revealed: {} };
+    st.gitter = gitterKey(P);
+    const persist = () => merken('sflunk_xw', P.woche, paar, st, 12);
 
     const at = (r, c) => P.grid[r]?.[c] ?? '#';
     const isCell = (r, c) => at(r, c) !== '#';
@@ -776,7 +820,14 @@ const SFGames = (() => {
       if (map[e.key.toUpperCase()] || map[e.key]) { typeLetter(map[e.key.toUpperCase()] || map[e.key]); e.preventDefault(); return; }
       if (e.key === 'Backspace' || e.key === 'Delete') { erase(); e.preventDefault(); return; }
       if (e.key === ' ' && wordsAt(cur.r, cur.c).length > 1) { cur.dir = cur.dir === 'a' ? 'd' : 'a'; paint(); e.preventDefault(); return; }
-      if (e.key === 'Enter' || e.key === 'Tab') { stepClue(e.shiftKey ? -1 : 1); e.preventDefault(); return; }
+      if (e.key === 'Enter') { stepClue(e.shiftKey ? -1 : 1); e.preventDefault(); return; }
+      if (e.key === 'Tab') {
+        // Tab blättert durch die Fragen; an den Enden geht es normal weiter,
+        // sonst käme man ohne Maus nie wieder aus dem Gitter heraus.
+        const i = P.words.indexOf(currentWord()) + (e.shiftKey ? -1 : 1);
+        if (!st.solved && i >= 0 && i < P.words.length) { stepClue(e.shiftKey ? -1 : 1); e.preventDefault(); }
+        return;
+      }
       const arrows = { ArrowRight: [0, 1, 'a'], ArrowLeft: [0, -1, 'a'], ArrowDown: [1, 0, 'd'], ArrowUp: [-1, 0, 'd'] };
       if (arrows[e.key]) {
         const [dr, dc, dir] = arrows[e.key];
@@ -837,5 +888,8 @@ const SFGames = (() => {
     if (st.solved) celebrate(false);
   }
 
-  return { scratch, wheel, werVonUns, funk, crossword };
+  return {
+    scratch, wheel, werVonUns, funk, crossword, rubbelOffen,
+    raetselGeloest: (P, paar) => Boolean(raetselStand(P, paar)?.solved),
+  };
 })();

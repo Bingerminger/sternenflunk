@@ -86,11 +86,21 @@ const SFMotion = (() => {
 
   // --------------------------------------------------------------- Mondphase
 
+  /**
+   * Nimmt der Mond an diesem Tag zu? Gleiche Rechnung wie Astro::moon() — die
+   * Phasen-Gruppe allein genügt nicht: „voll“ und „neu“ umfassen Tage auf
+   * beiden Seiten des Wendepunkts.
+   */
+  function moonWaxing(date) {
+    const month = 29.530588853;
+    const age = ((Date.parse(`${date}T12:00:00Z`) / 1000 - 947182440) / 86400) % month;
+    return (age < 0 ? age + month : age) < month / 2;
+  }
+
   /** Echte Phasen-Silhouette als Mini-SVG (zunehmend = rechts beleuchtet). */
-  function moonSvg(illumination, group) {
+  function moonSvg(illumination, waxing) {
     const k = Math.max(0, Math.min(100, illumination)) / 100;
     const R = 10, cx = 12, cy = 12;
-    const waxing = group !== 'abnehmend';
     const rx = Math.abs(1 - 2 * k) * R;
     const litSweep = waxing ? 1 : 0;
     const termSweep = waxing ? (k > 0.5 ? 1 : 0) : (k > 0.5 ? 0 : 1);
@@ -148,6 +158,7 @@ const SFMotion = (() => {
       if (reducedMotion()) { resolve(); return; }
 
       const A = '#5fc6da', B = '#ef7d9c', G = '#e2b45f';
+      const vorher = document.activeElement;
       const root = document.createElement('div');
       root.className = 'intro';
       root.setAttribute('role', 'dialog');
@@ -178,11 +189,12 @@ const SFMotion = (() => {
       resize();
       window.addEventListener('resize', resize);
 
-      const FLY = 1300, ORBIT = 1250, BURST = FLY + ORBIT, EXIT = 5200;
+      const FLY = 1300, ORBIT = 1250, BURST = FLY + ORBIT, EXIT = 5200, TRAIL = 370;
       const trails = { a: [], b: [] };
       const parts = [];
       let burstDone = false;
       let start = null;
+      let prev = null;
       let raf = null;
       let finished = false;
 
@@ -228,10 +240,9 @@ const SFMotion = (() => {
         ctx.restore();
       }
 
-      function drawTrail(list, color) {
-        for (let i = 0; i < list.length; i++) {
-          const [x, y] = list[i];
-          const f = i / list.length;
+      function drawTrail(list, color, T) {
+        for (const [x, y, t] of list) {
+          const f = 1 - (T - t) / TRAIL;
           ctx.globalAlpha = f * 0.45;
           ctx.fillStyle = color;
           ctx.beginPath();
@@ -244,6 +255,8 @@ const SFMotion = (() => {
       function frame(ts) {
         if (start === null) start = ts;
         const T = ts - start;
+        const df = prev === null ? 1 : Math.min(4, (ts - prev) / 16.67);
+        prev = ts;
         const cx = w / 2;
         const cy = Math.min(h * 0.34, h / 2 - 90);
         const R0 = Math.min(w, h) * 0.24;
@@ -263,8 +276,8 @@ const SFMotion = (() => {
           pb = [cx - Math.cos(ang) * rad, cy - Math.sin(ang) * rad * 0.55];
         }
 
-        trails.a.push(pa); trails.b.push(pb);
-        if (trails.a.length > 22) { trails.a.shift(); trails.b.shift(); }
+        trails.a.push([...pa, T]); trails.b.push([...pb, T]);
+        while (T - trails.a[0][2] >= TRAIL) { trails.a.shift(); trails.b.shift(); }
 
         if (!burstDone && T >= BURST) {
           burstDone = true;
@@ -310,14 +323,15 @@ const SFMotion = (() => {
         }
 
         ctx.globalCompositeOperation = 'lighter';
-        drawTrail(trails.a, A);
-        drawTrail(trails.b, B);
+        drawTrail(trails.a, A, T);
+        drawTrail(trails.b, B, T);
 
         for (const p of parts) {
           if (p.life <= 0) continue;
-          p.vx *= 0.985; p.vy = p.vy * 0.985 + 0.025;
-          p.x += p.vx; p.y += p.vy;
-          p.life -= p.decay;
+          const drag = 0.985 ** df;
+          p.vx *= drag; p.vy = p.vy * drag + 0.025 * df;
+          p.x += p.vx * df; p.y += p.vy * df;
+          p.life -= p.decay * df;
           ctx.globalAlpha = Math.max(0, p.life);
           ctx.fillStyle = p.color;
           if (p.heart) {
@@ -358,22 +372,29 @@ const SFMotion = (() => {
         numEl.textContent = fmt(pct, 1);
         root.classList.add('intro-out');
         document.body.classList.remove('intro-open');
+        document.removeEventListener('keydown', onKey);
+        if (vorher && document.contains(vorher)) vorher.focus({ preventScroll: true });
         resolve();
         setTimeout(() => {
           cancelAnimationFrame(raf);
           window.removeEventListener('resize', resize);
-          document.removeEventListener('keydown', onKey);
           root.remove();
         }, 800);
       }
 
-      const onKey = (e) => { if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') finish(); };
+      // preventDefault: Sonst klickt dieselbe Taste den Knopf, der den Vorspann startete.
+      const onKey = (e) => {
+        if (e.key !== 'Escape' && e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        finish();
+      };
       root.addEventListener('click', finish);
       document.addEventListener('keydown', onKey);
+      root.querySelector('.intro-skip').focus({ preventScroll: true });
 
       requestAnimationFrame((ts) => { root.classList.add('intro-in'); frame(ts); });
     });
   }
 
-  return { reducedMotion, countUp, reveal, glare, moonSvg, pulse, intro };
+  return { reducedMotion, countUp, reveal, glare, moonSvg, moonWaxing, pulse, intro };
 })();

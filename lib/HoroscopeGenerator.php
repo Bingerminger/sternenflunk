@@ -8,6 +8,7 @@ require_once __DIR__ . '/Zodiac.php';
 require_once __DIR__ . '/Couple.php';
 require_once __DIR__ . '/Content.php';
 require_once __DIR__ . '/Crossword.php';
+require_once __DIR__ . '/Pyro.php';
 
 /**
  * Baut das komplette Tages-Horoskop — deterministisch geseedet aus Datum
@@ -44,6 +45,7 @@ final class HoroscopeGenerator
                 'b' => self::pflege($date, $key, $b, $a),
             ],
             'raetsel'          => self::raetsel($date, $key, $a, $b),
+            'feuerwerk'        => self::feuerwerk($date, $key, $couple, $a, $b),
         ];
     }
 
@@ -52,7 +54,7 @@ final class HoroscopeGenerator
      * api.php rüstet fehlende Schlüssel nach (eigene Seeds ⇒ Bestehendes
      * bleibt bitgenau unangetastet).
      */
-    public const ADDON_KEYS = ['sternbild', 'spiel', 'pflege', 'raetsel'];
+    public const ADDON_KEYS = ['sternbild', 'spiel', 'pflege', 'raetsel', 'feuerwerk'];
 
     // ------------------------------------------------- 2.1: Sonntagsrätsel
 
@@ -238,6 +240,91 @@ final class HoroscopeGenerator
             'tassen'        => $rng->int(3, 7),
             'sofaG'         => round($rng->float(1.8, 4.2), 1),
         ];
+    }
+
+    // ------------------------------------------- 2.3: Feuerwerk der Gefühle
+
+    /**
+     * Drehbuch der Tages-Show: je Person ein Tagesgefühl (Akt 1 + 2), ein
+     * Gastauftritt (Akt 3), die Mischung beider Gefühle (Akt 4) und das Finale
+     * in Funkenschrift. Dazu alle 36 Duette mit dem Text des Tages.
+     * Ein eigener Seed je Teil — neue Texte verschieben nichts anderes.
+     */
+    private static function feuerwerk(string $date, string $key, array $couple, array $a, array $b): array
+    {
+        $rng   = new Rng($date . '|feuerwerk|' . $key);
+        $sun   = Astro::sun($date);
+        $names = ['{A}' => $a['name'], '{B}' => $b['name']];
+
+        $lage = [];
+        foreach ([[$a, $b], [$b, $a]] as [$p, $partner]) {
+            $rngP    = new Rng($date . '|gefuehl-' . $p['slot'] . '|' . $key);
+            $gefuehl = (string) $rngP->pick(Pyro::GEFUEHLE);
+            $lage[$p['slot']] = [
+                'gefuehl' => $gefuehl,
+                'pct'     => round($rngP->float(81.0, 99.9), 1),
+                'text'    => self::fill($rngP->pick(Pyro::LAGE[$gefuehl]), $rngP, $sun, [
+                    '{NAME}' => $p['name'], '{PARTNER}' => $partner['name'],
+                ]),
+            ];
+        }
+
+        $rest = array_values(array_diff(Pyro::GEFUEHLE, [$lage['a']['gefuehl'], $lage['b']['gefuehl']]));
+        [$artikel, $nomen] = $rng->pick(Pyro::NOMEN);
+        $gast   = $rng->pick($rest);
+        $titel  = $artikel . ' ' . $rng->pick(Content::STERNBILD_ADJEKTIVE) . ' ' . $nomen;
+        $gastText = self::fill($rng->pick(Pyro::GAST), $rng, $sun, $names);
+
+        [$art, $schrift] = self::finaleSchrift($date, $couple, $a, $b);
+        $finale = self::fill($rng->pick(Pyro::FINALE_ANLASS[$art] ?? Pyro::FINALE), $rng, $sun, $names);
+
+        $rngD   = new Rng($date . '|duett|' . $key);
+        $duette = [];
+        foreach (Pyro::DUETTE as $duettKey => [$name, $texte]) {
+            $duette[$duettKey] = ['name' => $name, 'text' => $rngD->pick($texte)];
+        }
+
+        return [
+            'titel'    => $titel,
+            'lage'     => $lage,
+            'gast'     => ['gefuehl' => $gast, 'text' => $gastText],
+            'mischung' => Pyro::duettKey($lage['a']['gefuehl'], $lage['b']['gefuehl']),
+            'finale'   => ['art' => $art, 'schrift' => $schrift, 'text' => $finale],
+            'duette'   => $duette,
+            'seed'     => $rng->int(1, 999_999),
+        ];
+    }
+
+    /**
+     * Was im Finale am Himmel steht: normalerweise beide Namen, an Neujahr
+     * die Jahreszahl, zu Weihnachten der Festgruß, an Jubiläen die Zahl.
+     *
+     * @return array{0:string, 1:list<string>} [Art, Zeilen]
+     */
+    private static function finaleSchrift(string $date, array $couple, array $a, array $b): array
+    {
+        $mmdd  = substr($date, 5);
+        $since = (string) ($couple['since'] ?? '');
+
+        if ($mmdd === '01-01') {
+            return ['neujahr', [substr($date, 0, 4)]];
+        }
+        if ($mmdd >= '12-24' && $mmdd <= '12-26') {
+            return ['weihnacht', ['Frohe', 'Weihnacht']];
+        }
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/D', $since) === 1 && $date > $since) {
+            if ($mmdd === substr($since, 5)) {
+                $jahre = (int) substr($date, 0, 4) - (int) substr($since, 0, 4);
+
+                return ['jubilaeum', [$jahre === 1 ? '1 Jahr' : $jahre . ' Jahre']];
+            }
+            $tage = (int) round((strtotime($date . ' 12:00:00') - strtotime($since . ' 12:00:00')) / 86400);
+            if (in_array($tage, Content::SPECIAL_MILESTONES, true)) {
+                return ['jubilaeum', [(string) $tage, 'Tage']];
+            }
+        }
+
+        return ['namen', [$a['name'], $b['name']]];
     }
 
     // --------------------------------------------------------------- Specials

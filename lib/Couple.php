@@ -8,7 +8,10 @@ require_once __DIR__ . '/Zodiac.php';
  * Stammdaten des Paares: zwei Namen, zwei Sternzeichen, ein Startdatum —
  * plus eine Admin-PIN (leichte Barriere gegen kreative Mitbewohner-Hände).
  *
- * Gespeichert in data/couple.json. Der coupleKey fließt in alle Rng-Seeds —
+ * Gespeichert in data/couple.json; der PIN-Hash liegt getrennt in data/pin.php.
+ * Manche Webserver liefern .json-Dateien direkt aus (nginx kennt kein
+ * .htaccess) — eine .php-Datei führen sie aus, und die sagt nichts. Der
+ * coupleKey fließt in alle Rng-Seeds —
  * ändert sich das Paar, ändert sich deterministisch das gesamte Programm.
  * Die PIN ist bewusst NICHT Teil des coupleKey: Eine PIN-Änderung darf die
  * Horoskop-Zeitlinie nicht anfassen. Eingefrorene Tage mit fremdem coupleKey
@@ -19,7 +22,10 @@ final class Couple
     public const NAME_MAX = 24;
 
     /** 4–8 Ziffern: Haustür-Niveau, kein Tresor — mehr braucht der Flunk nicht. */
-    public const PIN_PATTERN = '/^\d{4,8}$/';
+    public const PIN_PATTERN = '/^\d{4,8}$/D';
+
+    /** Vorspann von data/pin.php: Wer die Datei aufruft, bekommt eine leere Antwort. */
+    private const PIN_GUARD = "<?php http_response_code(404); exit; ?>\n";
 
     /** @return ?array{a:array{name:string,sign:string}, b:array{name:string,sign:string}, since:string, pinHash:?string} */
     public static function load(): ?array
@@ -38,10 +44,54 @@ final class Couple
             return null; // kaputte Datei ⇒ wie "nicht eingerichtet" behandeln
         }
 
+        // Bis 2.2.1 stand der PIN-Hash mit in couple.json. Taucht er dort auf,
+        // gilt er und zieht um; klappt das nicht, bleibt alles, wie es war.
+        $hash = $c['pinHash'] ?? null;
+        if (is_string($hash) && $hash !== '') {
+            if (self::writePin($hash)) {
+                unset($c['pinHash']);
+                self::writeAtomic(COUPLE_FILE, self::encode($c));
+            }
+        } else {
+            $hash = self::readPin();
+        }
+
         return ['a' => ['name' => $c['a']['name'], 'sign' => $c['a']['sign']],
                 'b' => ['name' => $c['b']['name'], 'sign' => $c['b']['sign']],
                 'since' => $c['since'],
-                'pinHash' => is_string($c['pinHash'] ?? null) ? $c['pinHash'] : null];
+                'pinHash' => $hash];
+    }
+
+    private static function readPin(): ?string
+    {
+        $raw = is_file(PIN_FILE) ? file_get_contents(PIN_FILE) : false;
+        if ($raw === false || !str_starts_with($raw, self::PIN_GUARD)) {
+            return null;
+        }
+        $hash = trim(substr($raw, strlen(self::PIN_GUARD)));
+
+        return $hash !== '' ? $hash : null;
+    }
+
+    private static function writePin(string $hash): bool
+    {
+        return self::writeAtomic(PIN_FILE, self::PIN_GUARD . $hash . "\n") && self::readPin() === $hash;
+    }
+
+    private static function writeAtomic(string $file, string $content): bool
+    {
+        $tmp = $file . '.tmp.' . getmypid();
+        if (@file_put_contents($tmp, $content, LOCK_EX) === strlen($content) && @rename($tmp, $file)) {
+            return true;
+        }
+        @unlink($tmp);
+
+        return false;
+    }
+
+    private static function encode(array $data): string
+    {
+        return json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
     }
 
     /**
@@ -63,22 +113,24 @@ final class Couple
 
         $previous = self::load();
         $clean['since']     = $previous['since'] ?? date('Y-m-d');
-        $clean['pinHash']   = $pinHash;
         $clean['updatedAt'] = date('c');
 
         if (!is_dir(DATA_DIR) && !@mkdir(DATA_DIR, 0775, true)) {
             throw new RuntimeException('Datenordner data/ lässt sich nicht anlegen (Schreibrechte prüfen).');
         }
 
-        $tmp = COUPLE_FILE . '.tmp.' . getmypid();
-        $json = json_encode($clean, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
-        if (@file_put_contents($tmp, $json, LOCK_EX) === false || !@rename($tmp, COUPLE_FILE)) {
-            @unlink($tmp);
-            throw new RuntimeException('data/couple.json lässt sich nicht schreiben (Schreibrechte prüfen).');
+        if (!self::writePin($pinHash) || !self::writeAtomic(COUPLE_FILE, self::encode($clean))) {
+            throw new RuntimeException('Die Stammdaten in data/ lassen sich nicht schreiben (Schreibrechte prüfen).');
         }
+        $clean['pinHash'] = $pinHash;
 
-        // Neues Paar ⇒ neue Zeitlinie: eingefrorene Tage des alten Schlüssels entsorgen.
-        if ($previous !== null && self::key($previous) !== self::key($clean)) {
+        // Neues Paar ⇒ neue Zeitlinie: eingefrorene Tage des alten Schlüssels
+        // entsorgen. Auch bei bloß geänderter Schreibweise (kim → Kim): Der
+        // Schlüssel bleibt dann gleich, die alten Texte trügen aber den alten Namen.
+        if ($previous !== null
+            && (self::key($previous) !== self::key($clean)
+                || $previous['a']['name'] !== $clean['a']['name']
+                || $previous['b']['name'] !== $clean['b']['name'])) {
             foreach (glob(DAYS_DIR . '/*.json') ?: [] as $file) {
                 @unlink($file);
             }

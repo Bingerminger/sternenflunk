@@ -15,6 +15,7 @@ const SFWidgets = (() => {
     let stars = [];
     let shooting = null;
     let raf = null;
+    let prev = null;
 
     function resize() {
       const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -33,6 +34,9 @@ const SFWidgets = (() => {
     }
 
     function draw(ts) {
+      // f = verstrichene 60-Hz-Bilder: gleiches Tempo auf jedem Bildschirm
+      const f = prev === null ? 1 : Math.min(4, (ts - prev) / 16.67);
+      prev = ts;
       ctx.clearRect(0, 0, innerWidth, innerHeight);
       const t = ts / 1000;
       for (const s of stars) {
@@ -47,7 +51,7 @@ const SFWidgets = (() => {
 
       // Sternschnuppe: selten, dezent — in Perseiden-/Geminiden-Nächten Dauershow
       const shootRate = document.body.dataset.holiday === 'meteors' ? 0.014 : 0.0012;
-      if (!shooting && Math.random() < shootRate) {
+      if (!shooting && Math.random() < shootRate * f) {
         shooting = {
           x: Math.random() * innerWidth * 0.7 + innerWidth * 0.15,
           y: Math.random() * innerHeight * 0.3,
@@ -64,9 +68,9 @@ const SFWidgets = (() => {
         ctx.moveTo(sh.x, sh.y);
         ctx.lineTo(sh.x - sh.vx * 6, sh.y - sh.vy * 6);
         ctx.stroke();
-        sh.x += sh.vx;
-        sh.y += sh.vy;
-        sh.life -= 0.02;
+        sh.x += sh.vx * f;
+        sh.y += sh.vy * f;
+        sh.life -= 0.02 * f;
         if (sh.life <= 0 || sh.x > innerWidth + 80) shooting = null;
       }
 
@@ -102,6 +106,7 @@ const SFWidgets = (() => {
       if (document.hidden && raf) {
         cancelAnimationFrame(raf);
         raf = null;
+        prev = null;
       } else if (!document.hidden && !raf) {
         raf = requestAnimationFrame(draw);
       }
@@ -110,15 +115,23 @@ const SFWidgets = (() => {
 
   // ---------------------------------------------------------------- Konfetti
 
+  // Ein Schwarm je Leinwand: Ein zweiter Wurf kommt dazu, statt den ersten zu löschen.
+  const swarms = new WeakMap();
+
   function confettiBurst(canvas, colors = ['#e2b45f', '#5fc6da', '#ef7d9c', '#efeafd']) {
     if (reducedMotion()) return;
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.floor(innerWidth * dpr);
-    canvas.height = Math.floor(innerHeight * dpr);
+    const cw = Math.floor(innerWidth * dpr);
+    const ch = Math.floor(innerHeight * dpr);
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
+    }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const parts = Array.from({ length: 150 }, () => ({
+    const fresh = Array.from({ length: 150 }, () => ({
       x: innerWidth / 2 + (Math.random() - 0.5) * innerWidth * 0.35,
       y: innerHeight * 0.28,
       vx: (Math.random() - 0.5) * 9,
@@ -130,20 +143,24 @@ const SFWidgets = (() => {
       life: 1,
     }));
 
-    let running = true;
-    setTimeout(() => { running = false; }, 3200);
+    const running = swarms.get(canvas);
+    if (running) { running.push(...fresh); return; }
+    const parts = fresh;
+    swarms.set(canvas, parts);
 
-    (function tick() {
+    let prev = null;
+    requestAnimationFrame(function tick(ts) {
+      const f = prev === null ? 1 : Math.min(4, (ts - prev) / 16.67);
+      prev = ts;
       ctx.clearRect(0, 0, innerWidth, innerHeight);
-      let alive = false;
-      for (const p of parts) {
-        if (p.life <= 0) continue;
-        alive = true;
-        p.vy += 0.22;
-        p.x += p.vx;
-        p.y += p.vy;
-        p.rot += p.vr;
-        p.life -= 0.006;
+      for (let i = parts.length - 1; i >= 0; i--) {
+        const p = parts[i];
+        p.vy += 0.22 * f;
+        p.x += p.vx * f;
+        p.y += p.vy * f;
+        p.rot += p.vr * f;
+        p.life -= 0.006 * f;
+        if (p.life <= 0 || p.y > innerHeight + 40) { parts.splice(i, 1); continue; }
         ctx.save();
         ctx.translate(p.x, p.y);
         ctx.rotate(p.rot);
@@ -152,12 +169,13 @@ const SFWidgets = (() => {
         ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
         ctx.restore();
       }
-      if (alive && running) {
+      if (parts.length) {
         requestAnimationFrame(tick);
       } else {
         ctx.clearRect(0, 0, innerWidth, innerHeight);
+        swarms.delete(canvas);
       }
-    })();
+    });
   }
 
   // ------------------------------------------------------------------- Toast
@@ -376,7 +394,7 @@ const SFWidgets = (() => {
 
   function oracleUse(today) {
     const count = oracleQuota(today) + 1;
-    localStorage.setItem('sflunk_oracle', JSON.stringify({ date: today, count }));
+    try { localStorage.setItem('sflunk_oracle', JSON.stringify({ date: today, count })); } catch { /* privat-Modus: egal */ }
     return count;
   }
 

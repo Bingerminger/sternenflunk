@@ -36,11 +36,24 @@ const SFPdf = (() => {
     return c < 0x80 || (c >= 0xA0 && c <= 0xFF) || CP1252[c] !== undefined;
   };
 
+  // Buchstaben außerhalb von WinAnsi auf ihren Grundbuchstaben zurückführen:
+  // Łukasz → Lukasz, Ayşe → Ayse. Besser schlicht geschrieben als verschluckt.
+  const BASE = {
+    'Ł': 'L', 'ł': 'l', 'Đ': 'D', 'đ': 'd', 'ı': 'i', 'Ħ': 'H', 'ħ': 'h', 'Ŧ': 'T', 'ŧ': 't',
+    'Ŋ': 'N', 'ŋ': 'n', 'Ə': 'E', 'ə': 'e', 'ẞ': 'SS', 'Ș': 'S', 'ș': 's', 'Ț': 'T', 'ț': 't',
+  };
+  const fold = (str) => Array.from(String(str).normalize('NFC'), (ch) => {
+    if (canEncode(ch)) return ch;
+    if (BASE[ch]) return BASE[ch];
+    const plain = ch.normalize('NFD').replace(/\p{M}+/gu, '');
+    return plain !== '' && [...plain].every(canEncode) ? plain : ch;
+  }).join('');
+
   // Unicode → WinAnsi-Latin1-String; nicht Abbildbares fällt still weg
   // (der Report-Layer filtert vorher, das hier ist das Sicherheitsnetz).
   function winAnsi(str) {
     let out = '';
-    for (const ch of str) {
+    for (const ch of fold(str)) {
       const c = ch.codePointAt(0);
       if (c === 0x0A || c === 0x0D) continue;
       if (c < 0x80 || (c >= 0xA0 && c <= 0xFF)) out += ch;
@@ -394,5 +407,5 @@ const SFPdf = (() => {
     }
   }
 
-  return { Doc, measure, canEncode, winAnsi };
+  return { Doc, measure, canEncode, fold, winAnsi };
 })();

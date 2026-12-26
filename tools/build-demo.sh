@@ -24,7 +24,7 @@ PORT=${2:-8897}
 DEMO_DAYS=${DEMO_DAYS:-60}
 WORK=$(mktemp -d)
 PID=""
-cleanup() { [ -n "$PID" ] && kill "$PID" 2>/dev/null; rm -rf "$WORK"; }
+cleanup() { [ -n "$PID" ] && kill "$PID" 2>/dev/null || true; rm -rf "$WORK"; }
 trap cleanup EXIT
 
 # Arbeitskopie nur mit dem, was der Server braucht — und leerem data/
@@ -46,6 +46,11 @@ php -r '
   ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
 ' "$WORK/app" "$DEMO_DAYS"
 
+# Ist der Port belegt, antwortet ein fremder Server — dessen Daten dürfen auf
+# keinen Fall in die öffentliche Demo geraten.
+if curl -s -o /dev/null --max-time 3 "http://127.0.0.1:$PORT/"; then
+  echo "Port $PORT ist belegt — bitte einen anderen angeben." >&2; exit 1
+fi
 php -S "127.0.0.1:$PORT" -t "$WORK/app" >/dev/null 2>&1 &
 PID=$!
 disown "$PID" 2>/dev/null || true # kein „Terminated“ beim Aufräumen
@@ -53,6 +58,7 @@ for _ in $(seq 1 50); do
   curl -sf "http://127.0.0.1:$PORT/api.php?action=meta" >/dev/null 2>&1 && break
   sleep 0.1
 done
+kill -0 "$PID" 2>/dev/null || { echo "Demo-Server lief nicht an." >&2; exit 1; }
 
 rm -rf "$OUT"
 mkdir -p "$OUT/demo-api/day"
@@ -65,6 +71,10 @@ fetch() { # $1 = Query, $2 = Zieldatei — bricht ab, wenn die API nicht „ok�
 }
 
 fetch "action=meta" "$OUT/demo-api/meta.json"
+php -r '
+  $c = json_decode(file_get_contents($argv[1]), true)["couple"] ?? [];
+  exit(($c["a"]["name"] ?? "") === "Kim" && ($c["b"]["name"] ?? "") === "Alex" ? 0 : 1);
+' "$OUT/demo-api/meta.json" || { rm -rf "$OUT"; echo "Falsches Paar in der Antwort — Demo verworfen." >&2; exit 1; }
 dates=$(php -r '
   require $argv[1] . "/config.php";
   $c = json_decode(file_get_contents($argv[1] . "/data/couple.json"), true);
