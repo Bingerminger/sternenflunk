@@ -141,7 +141,10 @@ php -S localhost:8018    # im Projektroot; http://localhost:8018
   überleben). Erstdeploy nimmt das `data/`-Gerüst ohne JSONs mit
   (frisches Onboarding am Ziel).
 - PROD-Deploy legt vorher ein Backup `…-backup-<TS>` neben dem Zielordner
-  an (rsync -rl, SMB-kompatibel) — **PROD nur auf ausdrücklichen Wunsch.**
+  an (rsync -rl, SMB-kompatibel) und löscht es wieder, sobald PROD die Prüfung
+  besteht (Version, Stammdaten, PIN, heutiger Tag, alle eingefrorenen Tage wie
+  im Backup). Sonst bleibt es liegen und das Skript endet mit Exit 1.
+  **PROD nur auf ausdrücklichen Wunsch.**
 - **Dieses Verzeichnis ist der einzige Entwicklungsort.** Workflow:
   hier entwickeln → `/git-commit-acc` (Commit + Push + ACC) → nach Freigabe
   `/git-commit-prod` (Commit + Push + PROD-Deploy mit Backup). Die beiden

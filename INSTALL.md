@@ -107,7 +107,7 @@ Apache: eine Datei `data/.htaccess` mit der Zeile `Require all denied`.
 Alle Dateien **außer `data/`** überschreiben — Stammdaten, PIN und die
 eingefrorenen Tage bleiben so erhalten. Die mitgelieferten Deploy-Skripte
 machen genau das (Re-Deploys sparen `data/` aus, PROD legt vorher ein
-Backup an).
+Backup an und löscht es nach bestandener Prüfung wieder).
 
 **Von 2.2.1 oder älter auf 2.3:** Der PIN-Hash zieht beim ersten Aufruf von
 `data/couple.json` nach `data/pin.php` um, zu tun ist nichts. Setzt danach
